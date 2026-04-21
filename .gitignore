@@ -1,5 +1,5 @@
-# Data (not included in repo — only the data/ directory at repo root, not src/data/)
-/data/
+# Data (not included in repo)
+data/
 *.npy
 *.parquet
 *.joblib

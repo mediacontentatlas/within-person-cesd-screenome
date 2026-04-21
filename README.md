@@ -16,13 +16,6 @@ pip install -r requirements.txt
 configs/                    Label severity thresholds
 best_params/                Grid-searched hyperparameters (3 labels x 4 models)
 src/
-  data/                     Feature construction pipeline
-    schema.py               Column definitions and validation
-    ingest.py               Raw data loader
-    modeling_table.py        Per-period feature aggregation
-    delta_table.py           Behavioral deltas and derived features
-    prepare_features.py      VIF screening, standardization, train/val/test split
-    build_features.py        Orchestrator: raw CSV -> model-ready feature matrices
   training/                 Hyperparameter grid search
     grid_search_sev_crossing.py
     grid_search_personalized_threshold.py
@@ -44,17 +37,17 @@ src/
 
 ### 1. Obtain data
 
-Data were collected as part of the Human Screenome Project. Access requires institutional approval. Place raw data as `data/raw/data_clean.csv`.
+Place the processed data files in `data/processed/`:
 
-### 2. Build features
-
-```bash
-python -m src.data.build_features --input data/raw/data_clean.csv
+```
+data/processed/
+  X_train.npy, X_val.npy, X_test.npy
+  y_train.npy, y_val.npy, y_test.npy
+  pid_train.npy, pid_val.npy, pid_test.npy
+  train_scaled.csv, val_scaled.csv, test_scaled.csv
 ```
 
-This produces `data/processed/{X,y,pid}_{train,val,test}.npy` and scaled CSVs.
-
-### 3. Grid search (optional; best_params provided)
+### 2. Grid search (optional; best_params provided)
 
 ```bash
 python src/training/grid_search_sev_crossing.py
@@ -62,7 +55,7 @@ python src/training/grid_search_personalized_threshold.py
 python src/training/grid_search_balanced_tercile.py
 ```
 
-### 4. Evaluation
+### 3. Evaluation
 
 ```bash
 python src/evaluation/bootstrap_ci.py
@@ -77,7 +70,7 @@ python src/evaluation/trajectory_selection.py
 python src/evaluation/variance_decomposition.py
 ```
 
-All scripts read from `data/processed/` and write to `models/`. This directory is not included in the repository; it is created by the pipeline.
+All scripts should be run from the repository root. They read from `data/processed/` and write to `models/`.
 
 ## Notes
 
