@@ -1,0 +1,85 @@
+# Within-person prediction of depressive symptom change using year-long Screenome data and CES-D assessments
+
+Companion code for the manuscript.
+
+## Requirements
+
+Python 3.12+. Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+## Repository structure
+
+```
+configs/                    Label severity thresholds
+best_params/                Grid-searched hyperparameters (3 labels x 4 models)
+src/
+  data/                     Feature construction pipeline
+    schema.py               Column definitions and validation
+    ingest.py               Raw data loader
+    modeling_table.py        Per-period feature aggregation
+    delta_table.py           Behavioral deltas and derived features
+    prepare_features.py      VIF screening, standardization, train/val/test split
+    build_features.py        Orchestrator: raw CSV -> model-ready feature matrices
+  training/                 Hyperparameter grid search
+    grid_search_sev_crossing.py
+    grid_search_personalized_threshold.py
+    grid_search_balanced_tercile.py
+  evaluation/
+    bootstrap_ci.py
+    deployment_scenarios.py
+    compute_baselines.py
+    feature_importance.py
+    holm_correction.py
+    worsening_subgroups.py
+    two_feature_comparison.py
+    within_person_correlations.py
+    trajectory_selection.py
+    variance_decomposition.py
+```
+
+## Reproducing the results
+
+### 1. Obtain data
+
+Data were collected as part of the Human Screenome Project. Access requires institutional approval. Place raw data as `data/raw/data_clean.csv`.
+
+### 2. Build features
+
+```bash
+python -m src.data.build_features --input data/raw/data_clean.csv
+```
+
+This produces `data/processed/{X,y,pid}_{train,val,test}.npy` and scaled CSVs.
+
+### 3. Grid search (optional; best_params provided)
+
+```bash
+python src/training/grid_search_sev_crossing.py
+python src/training/grid_search_personalized_threshold.py
+python src/training/grid_search_balanced_tercile.py
+```
+
+### 4. Evaluation
+
+```bash
+python src/evaluation/bootstrap_ci.py
+python src/evaluation/deployment_scenarios.py
+python src/evaluation/compute_baselines.py
+python src/evaluation/feature_importance.py
+python src/evaluation/holm_correction.py
+python src/evaluation/worsening_subgroups.py
+python src/evaluation/two_feature_comparison.py
+python src/evaluation/within_person_correlations.py
+python src/evaluation/trajectory_selection.py
+python src/evaluation/variance_decomposition.py
+```
+
+All scripts read from `data/processed/` and write to `models/`. This directory is not included in the repository; it is created by the pipeline.
+
+## Notes
+
+- Grid-searched hyperparameters are provided in `best_params/` so the evaluation scripts can be run without repeating the grid search.
+- All bootstrap confidence intervals use seed = 42 with 1,000 observation-level percentile resamples.
