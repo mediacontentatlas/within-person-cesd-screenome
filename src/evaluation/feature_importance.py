@@ -1,8 +1,10 @@
 """Feature importance: XGBoost gain and ElasticNet odds ratios.
 
 Computes XGBoost gain importance (severity crossing) and ElasticNet
-worsening-class odds ratios (severity crossing + personalized threshold).
-All models refit from scratch on training data.
+worsening-class odds ratios (severity crossing and personalized threshold)
+on z-score standardized features. ElasticNet configurations are loaded from
+the grid-searched best_params YAML files. All models refit from scratch on
+training data.
 """
 
 import json
@@ -115,6 +117,7 @@ ytr_psd = make_personal_sd_labels(y_train, pid_train)
 yva_psd = make_personal_sd_labels(y_val, pid_val)
 
 # ---------------------------------------------------------------------------
+# XGBoost gain importance, severity crossing
 # ---------------------------------------------------------------------------
 with open("models/bootstrap_ci/sev_crossing_best_params.yaml") as f:
     sev_best = yaml.safe_load(f)
@@ -141,14 +144,14 @@ fig3 = pd.DataFrame([
 fig3.to_csv(OUTPUT_DIR / "xgb_gain_sev_crossing.csv", index=False)
 print(fig3.head(10).to_string(index=False))
 
-
 fig4_scaler = StandardScaler().fit(X39_tr)
 X39_tr_z = fig4_scaler.transform(X39_tr)
 
 
-def fit_fig4(y_train_labels):
+def fit_fig4(y_train_labels, bp):
     en = LogisticRegression(
-        penalty="elasticnet", solver="saga", C=0.1, l1_ratio=0.9,
+        penalty="elasticnet", solver="saga",
+        C=bp["C"], l1_ratio=bp["l1_ratio"],
         class_weight="balanced", max_iter=2000, random_state=42)
     en.fit(X39_tr_z, y_train_labels)
     worsening_idx = list(en.classes_).index(2)
@@ -166,18 +169,21 @@ def top_n_table(coefs, n=TOP_N):
     return df.sort_values("odds_ratio", ascending=False).drop(columns="abs_coef").reset_index(drop=True)
 
 
-coefs_sev = fit_fig4(ytr_sev)
+en_sev_bp = sev_best["base + behavioral lag + pmcesd (39)"]["ElasticNet"]
+coefs_sev = fit_fig4(ytr_sev, en_sev_bp)
 fig4a = top_n_table(coefs_sev)
 fig4a.to_csv(OUTPUT_DIR / "en_odds_ratios_sev_crossing.csv", index=False)
-print(f"\nElasticNet ORs, severity crossing (top {TOP_N}):")
+print(f"\nElasticNet ORs, severity crossing ({en_sev_bp}, top {TOP_N}):")
 print(fig4a.round(3).to_string(index=False))
 print()
 
-coefs_psd = fit_fig4(ytr_psd)
-
+with open("models/personal_sd/best_params.yaml") as f:
+    psd_best = yaml.safe_load(f)
+en_psd_bp = psd_best["base + behavioral lag + pmcesd (39)"]["ElasticNet"]
+coefs_psd = fit_fig4(ytr_psd, en_psd_bp)
 fig4b = top_n_table(coefs_psd)
 fig4b.to_csv(OUTPUT_DIR / "en_odds_ratios_personalized_threshold.csv", index=False)
-print(f"\nElasticNet ORs, personalized threshold (top {TOP_N}):")
+print(f"\nElasticNet ORs, personalized threshold ({en_psd_bp}, top {TOP_N}):")
 print(fig4b.round(3).to_string(index=False))
 
 print(f"\nSaved to: {OUTPUT_DIR}/")

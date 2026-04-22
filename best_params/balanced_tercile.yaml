@@ -1,6 +1,6 @@
 base (21):
   ElasticNet:
-    C: 0.1
+    C: 5.0
     l1_ratio: 0.1
   LightGBM:
     colsample_bytree: 0.8
@@ -25,8 +25,8 @@ base (21):
     subsample: 0.8
 base + behavioral lag (38):
   ElasticNet:
-    C: 5.0
-    l1_ratio: 0.1
+    C: 1.0
+    l1_ratio: 0.5
   LightGBM:
     colsample_bytree: 0.8
     learning_rate: 0.1
@@ -51,7 +51,7 @@ base + behavioral lag (38):
 base + behavioral lag + pmcesd (39):
   ElasticNet:
     C: 0.5
-    l1_ratio: 0.99
+    l1_ratio: 0.5
   LightGBM:
     colsample_bytree: 1.0
     learning_rate: 0.05
@@ -75,7 +75,7 @@ base + behavioral lag + pmcesd (39):
     subsample: 1.0
 prior_cesd only:
   ElasticNet:
-    C: 0.001
+    C: 0.01
     l1_ratio: 0.1
   LightGBM:
     colsample_bytree: 0.6

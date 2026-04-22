@@ -7,8 +7,9 @@ For each combination:
   4. Paired bootstrap test between adjacent feature conditions → p-values
 
 Outputs:
-  - models/bootstrap_ci/bootstrap_results.csv
-  - models/bootstrap_ci/paired_tests.csv
+  - reports/bootstrap_ci_results.md  (main report)
+  - models/bootstrap_ci/bootstrap_results.csv  (raw results)
+  - models/bootstrap_ci/paired_tests.csv  (significance of additive value)
 """
 
 import json
@@ -37,6 +38,7 @@ OUTPUT_DIR = Path("models/bootstrap_ci")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 PRED_DIR = OUTPUT_DIR / "predictions"
 PRED_DIR.mkdir(parents=True, exist_ok=True)
+REPORT_PATH = Path("reports/bootstrap_ci_results.md")
 
 COND_SLUG = {
     "prior_cesd only": "prior",
@@ -267,13 +269,16 @@ print("\n[5] Training all models and getting test predictions...")
 def train_and_predict(model_name, bp, Xtr, Xva, Xte, ytr, yva, class_wt):
     """Train model with given best params, return (y_pred, y_proba) on test."""
     if model_name == "ElasticNet":
+        scaler = StandardScaler()
+        Xtr_s = scaler.fit_transform(Xtr)
+        Xte_s = scaler.transform(Xte)
         clf = LogisticRegression(
             penalty="elasticnet", solver="saga",
             C=bp["C"], l1_ratio=bp["l1_ratio"],
             class_weight="balanced", max_iter=2000, random_state=42,
         )
-        clf.fit(Xtr, ytr)
-        return clf.predict(Xte), clf.predict_proba(Xte)
+        clf.fit(Xtr_s, ytr)
+        return clf.predict(Xte_s), clf.predict_proba(Xte_s)
 
     elif model_name == "XGBoost":
         clf = XGBClassifier(
@@ -331,7 +336,7 @@ for ltype in LABEL_TYPES:
                 model_name, bp, Xtr, Xva, Xte, ytr_l, yva_l, class_wt_l)
             predictions[ltype][cond_name][model_name] = (y_pred, y_proba)
 
-            # Persist predictions so downstream analyses don't
+            # Persist canonical predictions so downstream analyses don't
             # need to refit. Filename: {label}__{cond_slug}__{model}_{y_pred,y_proba}.npy
             slug = COND_SLUG[cond_name]
             np.save(PRED_DIR / f"{ltype}__{slug}__{model_name}_y_pred.npy", y_pred)
@@ -583,6 +588,91 @@ paired_df = pd.DataFrame(paired_rows)
 paired_df.to_csv(OUTPUT_DIR / "paired_tests.csv", index=False)
 print(f"  Saved paired tests to {OUTPUT_DIR / 'paired_tests.csv'}")
 
+# ======================================================================
+# Generate markdown report
+# ======================================================================
+print(f"\n[8] Writing report to {REPORT_PATH}...")
+
+lines = []
+lines.append("# Bootstrap Confidence Intervals — Feature Ablation Significance\n")
+lines.append("")
+lines.append(f"Percentile bootstrap, {N_BOOT} resamples, seed={SEED}. "
+             f"95% CIs reported. All results on the **test set**.\n")
+lines.append("")
+
+# --- Per label type: CI tables ---
+for ltype in LABEL_TYPES:
+    lines.append(f"## {ltype}\n")
+    lines.append("")
+    lines.append("### Point estimates with 95% CIs\n")
+    lines.append("")
+    lines.append("| Condition | Model | AUC [95% CI] | BalAcc [95% CI] | F1-macro [95% CI] | Sens-W [95% CI] | PPV-W [95% CI] |")
+    lines.append("|---|---|---|---|---|---|---|")
+
+    sub = ci_df[ci_df["label"] == ltype]
+    for cond_name in COND_NAMES:
+        cond_sub = sub[sub["condition"] == cond_name]
+        for _, r in cond_sub.iterrows():
+            auc_str = f"{r['AUC']:.3f} [{r['AUC_lo']:.3f}, {r['AUC_hi']:.3f}]"
+            bacc_str = f"{r['BalAcc']:.3f} [{r['BalAcc_lo']:.3f}, {r['BalAcc_hi']:.3f}]"
+            f1m_str = f"{r['F1macro']:.3f} [{r['F1macro_lo']:.3f}, {r['F1macro_hi']:.3f}]"
+            sensw_str = f"{r['SensW']:.3f} [{r['SensW_lo']:.3f}, {r['SensW_hi']:.3f}]"
+            ppvw_str = f"{r['PPVW']:.3f} [{r['PPVW_lo']:.3f}, {r['PPVW_hi']:.3f}]"
+            lines.append(f"| {cond_name} | {r['model']} | {auc_str} | {bacc_str} | {f1m_str} | {sensw_str} | {ppvw_str} |")
+
+    lines.append("")
+    lines.append("### Paired tests: additive value of each feature set\n")
+    lines.append("")
+    lines.append("Δ = (condition B) − (condition A). "
+                 "p-value = proportion of bootstrap resamples where Δ ≤ 0. "
+                 "Significant if p < 0.05 and 95% CI of Δ excludes 0.\n")
+    lines.append("")
+    lines.append("| Transition | Model | ΔAUC [95% CI] | p | ΔBalAcc [95% CI] | p | ΔF1-macro [95% CI] | p | ΔSens-W [95% CI] | p | ΔPPV-W [95% CI] | p | Sig? |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+
+    psub = paired_df[paired_df["label"] == ltype]
+    for _, r in psub.iterrows():
+        transition = f"{r['cond_from']} → {r['cond_to']}"
+        dauc = f"{r['AUC_diff']:+.3f} [{r['AUC_diff_lo']:+.3f}, {r['AUC_diff_hi']:+.3f}]"
+        dbacc = f"{r['BalAcc_diff']:+.3f} [{r['BalAcc_diff_lo']:+.3f}, {r['BalAcc_diff_hi']:+.3f}]"
+        df1m = f"{r['F1macro_diff']:+.3f} [{r['F1macro_diff_lo']:+.3f}, {r['F1macro_diff_hi']:+.3f}]"
+        dsw = f"{r['SensW_diff']:+.3f} [{r['SensW_diff_lo']:+.3f}, {r['SensW_diff_hi']:+.3f}]"
+        dppvw = f"{r['PPVW_diff']:+.3f} [{r['PPVW_diff_lo']:+.3f}, {r['PPVW_diff_hi']:+.3f}]"
+        sig = "**Yes**" if (r['AUC_pval'] < 0.05 and r['AUC_diff_lo'] > 0) else "No"
+        lines.append(f"| {transition} | {r['model']} | {dauc} | {r['AUC_pval']:.3f} | "
+                     f"{dbacc} | {r['BalAcc_pval']:.3f} | {df1m} | {r['F1macro_pval']:.3f} | "
+                     f"{dsw} | {r['SensW_pval']:.3f} | {dppvw} | {r['PPVW_pval']:.3f} | {sig} |")
+
+    lines.append("")
+    lines.append("---\n")
+    lines.append("")
+
+# --- Summary: key transitions ---
+lines.append("## Summary: Which feature additions are significant?\n")
+lines.append("")
+lines.append("| Label | Transition | Models with significant ΔAUC (p<0.05, CI>0) |")
+lines.append("|---|---|---|")
+
+for ltype in LABEL_TYPES:
+    for cond_a, cond_b in ADJACENT_PAIRS:
+        psub = paired_df[
+            (paired_df["label"] == ltype) &
+            (paired_df["cond_from"] == cond_a) &
+            (paired_df["cond_to"] == cond_b)
+        ]
+        sig_models = psub[
+            (psub["AUC_pval"] < 0.05) & (psub["AUC_diff_lo"] > 0)
+        ]["model"].tolist()
+        sig_str = ", ".join(sig_models) if sig_models else "None"
+        lines.append(f"| {ltype} | {cond_a} → {cond_b} | {sig_str} |")
+
+lines.append("")
+
+REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+with open(REPORT_PATH, "w") as f:
+    f.write("\n".join(lines))
+
+print(f"  Report saved to {REPORT_PATH}")
 
 print("\n" + "=" * 80)
 print("BOOTSTRAP CI ANALYSIS COMPLETE")
