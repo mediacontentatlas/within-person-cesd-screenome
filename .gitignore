@@ -1,13 +1,14 @@
 # Data (not included in repo)
-data/
+# Anchored to repo root so that source directories such as src/data/ are tracked
+/data/
 *.npy
 *.parquet
 *.joblib
 *.pkl
 
 # Model artifacts
-models/
-reports/
+/models/
+/reports/
 
 # OS
 .DS_Store

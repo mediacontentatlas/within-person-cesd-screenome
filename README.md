@@ -16,6 +16,13 @@ pip install -r requirements.txt
 configs/                    Label severity thresholds
 best_params/                Grid-searched hyperparameters (3 labels x 4 models)
 src/
+  data/                     Feature construction pipeline
+    schema.py               Column definitions and validation
+    ingest.py               Raw data loader
+    modeling_table.py       Per-period feature aggregation
+    delta_table.py          Behavioral deltas, derived features, train/val/test split
+    prepare_features.py     VIF screening, standardization, feature matrices
+    build_features.py       Orchestrator: raw CSV -> model-ready feature matrices
   training/                 Hyperparameter grid search
     grid_search_sev_crossing.py
     grid_search_personalized_threshold.py
@@ -37,17 +44,25 @@ src/
 
 ### 1. Obtain data
 
-Place the processed data files in `data/processed/`:
+Data were collected as part of the Human Screenome Project. Access requires institutional approval. Place raw data as `data/raw/data_clean.csv`.
 
-```
-data/processed/
-  X_train.npy, X_val.npy, X_test.npy
-  y_train.npy, y_val.npy, y_test.npy
-  pid_train.npy, pid_val.npy, pid_test.npy
-  train_scaled.csv, val_scaled.csv, test_scaled.csv
+### 2. Build features
+
+```bash
+python -m src.data.build_features --input data/raw/data_clean.csv
 ```
 
-### 2. Grid search (optional; best_params provided)
+This produces `data/processed/{X,y,pid}_{train,val,test}.npy` and the scaled CSVs used for lag construction.
+
+**Train/validation/test split.** Splits are assigned in `src/data/delta_table.py` (`_assign_splits`). Within each participant, periods are ordered temporally and assigned to the first 60% (train), next 20% (validation), and final 20% (test). The procedure is deterministic and requires no random seed: the same input data always yields identical splits. Participants with fewer than 10 periods are excluded.
+
+**Preprocessing.** VIF screening (`prepare_features.py`) computes Variance Inflation Factors once on the training split and removes the single highest-VIF feature exceeding 10; the set is not re-screened after removal. No imputation is performed at any stage — periods with metadata log missingness above 10%, and rows with missing `cesd_score` or `active_day_ratio`, are excluded. Lag features are computed on each participant's full temporally ordered series before split assignment, so a participant's first test observation draws its lag from their final validation period; this carries only past behavioral data relative to the predicted outcome. Only a participant's true first observation, having no prior period, receives a zero-filled lag.
+
+**Expected output.** This yields 2,002 observations from 96 participants, split 1,196 / 395 / 411 across train / validation / test.
+
+If you already have processed matrices, you may skip this step and place them directly in `data/processed/`.
+
+### 3. Grid search (optional; best_params provided)
 
 ```bash
 python src/training/grid_search_sev_crossing.py
@@ -55,7 +70,7 @@ python src/training/grid_search_personalized_threshold.py
 python src/training/grid_search_balanced_tercile.py
 ```
 
-### 3. Evaluation
+### 4. Evaluation
 
 ```bash
 python src/evaluation/bootstrap_ci.py
