@@ -54,9 +54,21 @@ python -m src.data.build_features --input data/raw/data_clean.csv
 
 This produces `data/processed/{X,y,pid}_{train,val,test}.npy` and the scaled CSVs used for lag construction.
 
-**Train/validation/test split.** Splits are assigned in `src/data/delta_table.py` (`_assign_splits`). Within each participant, periods are ordered temporally and assigned to the first 60% (train), next 20% (validation), and final 20% (test). The procedure is deterministic and requires no random seed: the same input data always yields identical splits. Participants with fewer than 10 periods are excluded.
+**Train/validation/test split.** Splits are assigned in `src/data/delta_table.py` (`_assign_splits`). Within each participant, periods are ordered temporally and allocated to training, validation, and test in approximately a 60/20/20 ratio. Split sizes are rounded per participant (`max(1, round(n * ratio))`), with at least one observation allocated to each non-empty split, so the realized overall proportions are 59.7 / 19.7 / 20.5% rather than exactly 60/20/20. The procedure is deterministic and requires no random seed: the same input data always yields identical splits. Participants with fewer than 10 periods are excluded.
 
-**Preprocessing.** VIF screening (`prepare_features.py`) computes Variance Inflation Factors once on the training split and removes the single highest-VIF feature exceeding 10; the set is not re-screened after removal. No imputation is performed at any stage — periods with metadata log missingness above 10%, and rows with missing `cesd_score` or `active_day_ratio`, are excluded. Lag features are computed on each participant's full temporally ordered series before split assignment, so a participant's first test observation draws its lag from their final validation period; this carries only past behavioral data relative to the predicted outcome. Only a participant's true first observation, having no prior period, receives a zero-filled lag.
+**Preprocessing.** VIF screening (`prepare_features.py`) computes Variance Inflation Factors once on the training split and removes the single highest-VIF feature exceeding 10; the set is not re-screened after removal. In the published analysis this removed exactly one feature, `active_day_ratio` (level, VIF = 12.20); its period-over-period change was retained.
+
+No imputation is performed at any stage. Missing data are handled by exclusion only, at three points:
+
+1. **Upstream of this pipeline**, when the analysis input (`data_clean.csv`) is assembled: periods with metadata log missingness above 10%, and periods with no metadata coverage, are excluded from feature construction. This is an inclusion criterion described in the manuscript Methods; it is *not* re-applied by `build_features`, so the input file is expected to already satisfy it.
+2. **In `delta_table.py`**: because each observation represents a period-over-period change, only consecutive assessment pairs are retained. Non-consecutive transitions are dropped rather than interpolated across the gap.
+3. **In `modeling_table.py` / `delta_table.py`**: rows with a missing `cesd_score` or `active_day_ratio` are dropped, as is each participant's first period, for which no prior period exists.
+
+Within the periods that are retained, residual metadata gaps are not filled. Behavioral features are expressed as per-active-day rates — period totals divided by the number of days with any recorded screen activity — so incomplete coverage reduces the number of days contributing to a period estimate rather than deflating the estimate itself. The 10% ceiling bounds how much coverage any retained period can be missing.
+
+Note that `period_qc_binary` is present in the feature set but is **not** used to exclude periods; the published analysis applies no QC filter.
+
+Lag features are computed on each participant's full temporally ordered series before split assignment, so a participant's first test observation draws its lag from their final validation period; this carries only past behavioral data relative to the predicted outcome. Only a participant's true first observation, having no prior period, receives a zero-filled lag.
 
 **Expected output.** This yields 2,002 observations from 96 participants, split 1,196 / 395 / 411 across train / validation / test.
 
