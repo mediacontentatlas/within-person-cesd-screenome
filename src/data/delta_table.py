@@ -1,7 +1,7 @@
 """Delta-based modeling table builder with all features.
 
 Creates a modeling table with:
-- Delta features: behavior change from period t-1 to t
+- Delta features: differences between consecutive prealigned behavioral windows
 - Delta target: CESD change from period t-1 to t
 - Row names: "t-1_t" indicating the transition
 - Train/val/test split: 60/20/20 per participant with no leakage
@@ -16,8 +16,15 @@ IMPORTANT: Each row represents a transition from period t-1 to period t
 - period_number: t (the target period)
 - prior_cesd: CES-D score at period t-1 (starting point, FEATURE)
 - target_cesd_delta: change from t-1 to t (TARGET to predict)
-- behavioral features: measured during period t-1 to t (FEATURES)
+- behavioral features: stored in row t and prealigned upstream to a window
+  ending by assessment t-1 (FEATURES available at prediction time)
 - current_cesd: NOT INCLUDED (would be leakage: current = prior + delta)
+
+The t index identifies the outcome row, not the calendar dates of its behavioral
+window. This module differences survey scores and preserves the behavioral
+columns supplied in each row. It does not shift those columns into the past or
+verify source timestamps; the forecasting alignment must be established upstream.
+See README.md, "Temporal alignment and prediction horizon", for an example.
 """
 
 from __future__ import annotations
@@ -207,8 +214,10 @@ def _compute_deltas(
     """Compute delta features and target for consecutive periods.
     
     For each row at period t:
-    - Behavioral features are values during period t-1 → t
-    - Delta features = feature(t) - feature(t-1)
+    - Behavioral features are prealigned inputs stored in row t, with their
+      window ending by assessment t-1 (the prediction point)
+    - Delta features = feature(row t) - feature(row t-1), comparing consecutive
+      prealigned historical windows, not behavior from the future outcome interval
     - prior_cesd = cesd(t-1) [starting point]
     - target_cesd_delta = cesd(t) - cesd(t-1) [what we predict]
     
@@ -422,8 +431,11 @@ def build_delta_table(
         - Demographics: age, gender_mode
         - prior_cesd: CES-D score at period t-1 (FEATURE)
         - target_cesd_delta: change from t-1 to t (TARGET)
-        - Behavioral values: features at period t
-        - Behavioral deltas: feature(t) - feature(t-1)
+        - Behavioral values: prealigned historical features stored in outcome row t
+        - Behavioral deltas: feature(row t) - feature(row t-1)
+
+    Behavioral windows must end by assessment t-1. Their upstream alignment is
+    preserved, not established or timestamp-validated, by this function.
     
     IMPORTANT: current_cesd (score at period t) is NOT included
     because it would allow perfect prediction: target = current - prior

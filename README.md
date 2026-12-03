@@ -19,10 +19,10 @@ src/
   data/                     Feature construction pipeline
     schema.py               Column definitions and validation
     ingest.py               Raw data loader
-    modeling_table.py       Per-period feature aggregation
+    modeling_table.py       Selection of prealigned per-period inputs
     delta_table.py          Behavioral deltas, derived features, train/val/test split
     prepare_features.py     VIF screening, standardization, feature matrices
-    build_features.py       Orchestrator: raw CSV -> model-ready feature matrices
+    build_features.py       Orchestrator: prepared CSV -> model-ready feature matrices
   training/                 Hyperparameter grid search
     grid_search_sev_crossing.py
     grid_search_personalized_threshold.py
@@ -44,7 +44,27 @@ src/
 
 ### 1. Obtain data
 
-Data were collected as part of the Human Screenome Project. Access requires institutional approval. Place raw data as `data/raw/data_clean.csv`.
+Data were collected as part of the Human Screenome Project. Access requires institutional approval. Place the prepared input table, containing behavioral aggregates and survey records, at `data/raw/data_clean.csv`.
+
+#### Temporal alignment and prediction horizon
+
+The forecasting question is whether a person's depressive symptoms will improve, remain stable, or worsen over the next approximately two weeks, given their recent behavior and available symptom history. Temporal alignment must be established upstream when preparing `data_clean.csv`.
+
+At each prediction point, inputs comprise behavior from the preceding two-week interval, the most recently completed CES-D assessment, and earlier history. The outcome is change from that assessment to the subsequent assessment approximately two weeks later. Behavioral data from the future outcome interval must not enter the predictors.
+
+For example, a prediction made after the June 15 assessment uses behavior collected before that assessment and the June 15 CES-D score to predict change by the June 29 assessment.
+
+The scripts index rows by the outcome assessment. Their input contract is:
+
+| Field for outcome row `t` | Temporal meaning |
+| --- | --- |
+| `period_number = t` | Index of the future outcome assessment; it does not identify the dates of the behavioral window. |
+| `cesd_score` in row `t` | CES-D at the future outcome assessment, used to construct the target and excluded from predictors. |
+| `prior_cesd` | CES-D from the preceding consecutive assessment, available at prediction time. |
+| Behavioral columns in row `t` | Aggregates aligned upstream to a window ending by the preceding assessment, before the future outcome interval. |
+| `target_cesd_delta` | Outcome CES-D minus `prior_cesd`. |
+
+`modeling_table.py` and `delta_table.py` preserve the behavioral columns supplied in each row; they do not shift those columns to an earlier calendar window or verify their source timestamps. That alignment must therefore be present in the prepared input table. Additional behavioral lags refer to earlier prealigned windows.
 
 ### 2. Build features
 
@@ -95,3 +115,4 @@ All scripts should be run from the repository root. They read from `data/process
 
 - Grid-searched hyperparameters are provided in `best_params/` so the evaluation scripts can be run without repeating the grid search.
 - All bootstrap confidence intervals use seed = 42 with 1,000 observation-level percentile resamples.
+

@@ -4,11 +4,16 @@ Creates a clean modeling table with:
 - One row per (pid, t) where t >= 2
 - Target: cesd_score
 - AR(1): cesd_score_lag1
-- Behavioral features aggregated for (t-1, t) window
+- Behavioral features prealigned upstream to the prediction-time history
 - Demographics
 - QC filtering applied
 
-This is THE source of truth for what constitutes a valid training example.
+Rows are indexed by the outcome assessment t. For the intended two-week-ahead
+forecast, behavioral aggregates in row t must end by the preceding assessment
+(t-1), when the prediction is made. cesd_score in row t is the future outcome;
+cesd_score_lag1 is the score available at prediction time. This module preserves
+the supplied behavioral alignment and does not verify its source timestamps.
+See README.md, "Temporal alignment and prediction horizon", for the input contract.
 """
 
 from __future__ import annotations
@@ -79,7 +84,8 @@ def build_modeling_table(
     """Build the canonical modeling table from raw data.
 
     Args:
-        df: Raw data with columns: pid, period_number, cesd_score, behavioral features, etc.
+        df: Prepared, temporally aligned data with columns: pid, period_number,
+            cesd_score, behavioral features, etc. See the module timing contract.
         config: Configuration for table building
 
     Returns:
@@ -90,7 +96,8 @@ def build_modeling_table(
         - period_number: the period being predicted (t)
         - cesd_score: target variable (y_t)
         - cesd_score_lag1: AR(1) term (y_{t-1})
-        - behavioral features: from period t (the observation window before survey t)
+        - behavioral features: stored in row t but aligned upstream to a window
+          ending by survey t-1, before the future outcome interval
         - demographics: static per participant
         - metadata: days_in_period, active_days, etc.
     """
@@ -332,3 +339,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
